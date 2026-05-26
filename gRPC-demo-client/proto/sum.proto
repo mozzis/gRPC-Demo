@@ -3,26 +3,14 @@ syntax = "proto3";
 package sumdemo;
 
 message SumProblem {
-  int32 id = 1;
-  int64 lhs = 2;
-  int64 rhs = 3;
+  int64 lhs = 1;
+  int64 rhs = 2;
 }
 
 message SumAnswer {
-  int32 problem_id = 1;
-  int64 result = 2;
-}
-
-message SubscriptionRequest {
-  string client_name = 1;
-}
-
-message Ack {
-  bool ok = 1;
-  string message = 2;
+  int64 result = 1;
 }
 
 service SumService {
-  rpc SubscribeProblems(SubscriptionRequest) returns (stream SumProblem);
-  rpc SubmitAnswer(SumAnswer) returns (Ack);
+  rpc GetSum(SumProblem) returns (SumAnswer);
 }

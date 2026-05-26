@@ -1,55 +1,42 @@
 #include <grpcpp/grpcpp.h>
 
+#include <chrono>
 #include <cstdint>
 #include <iostream>
 #include <memory>
+#include <random>
 #include <string>
+#include <thread>
 
 #include "sum.grpc.pb.h"
 
 int main(int argc, char** argv) {
   const std::string server_addr = (argc > 1) ? argv[1] : "127.0.0.1:50051";
-  const std::string client_name = (argc > 2) ? argv[2] : "sum-client";
+  const int interval_ms = (argc > 2) ? std::max(0, std::stoi(argv[2])) : 1500;
 
   auto channel = grpc::CreateChannel(server_addr, grpc::InsecureChannelCredentials());
   auto stub = sumdemo::SumService::NewStub(channel);
 
-  grpc::ClientContext subscribe_context;
-  sumdemo::SubscriptionRequest request;
-  request.set_client_name(client_name);
+  std::mt19937_64 rng(std::random_device{}());
+  std::uniform_int_distribution<int64_t> dist(1, 100);
 
-  std::unique_ptr<grpc::ClientReader<sumdemo::SumProblem>> reader(
-      stub->SubscribeProblems(&subscribe_context, request));
+  while (true) { // keep sending problems indefinitely
+    sumdemo::SumProblem problem;
+    // choose random addends for the problem
+    problem.set_lhs(dist(rng));
+    problem.set_rhs(dist(rng));
 
-  sumdemo::SumProblem problem;
-  while (reader->Read(&problem)) {
-    const int64_t result = problem.lhs() + problem.rhs();
-
-    std::cout << "Received SumProblem id=" << problem.id() << " lhs=" << problem.lhs()
-              << " rhs=" << problem.rhs() << " -> result=" << result << std::endl;
-
-    grpc::ClientContext answer_context;
+    grpc::ClientContext context;
     sumdemo::SumAnswer answer;
-    answer.set_problem_id(problem.id());
-    answer.set_result(result);
-
-    sumdemo::Ack ack;
-    grpc::Status status = stub->SubmitAnswer(&answer_context, answer, &ack);
+    grpc::Status status = stub->GetSum(&context, problem, &answer);
     if (!status.ok()) {
-      std::cerr << "SubmitAnswer RPC failed: " << status.error_message() << std::endl;
-      continue;
+      std::cerr << "GetSum RPC failed: " << status.error_message() << std::endl;
+      return 1;
     }
 
-    std::cout << "Server response: ok=" << std::boolalpha << ack.ok()
-              << " message='" << ack.message() << "'" << std::endl;
-  }
+    std::cout << "Sent SumProblem lhs=" << problem.lhs() << " rhs=" << problem.rhs()
+              << " -> SumAnswer result=" << answer.result() << std::endl;
 
-  grpc::Status subscribe_status = reader->Finish();
-  if (!subscribe_status.ok()) {
-    std::cerr << "SubscribeProblems RPC failed: " << subscribe_status.error_message() << std::endl;
-    return 1;
+    std::this_thread::sleep_for(std::chrono::milliseconds(interval_ms));
   }
-
-  std::cout << "Server closed stream. Client exiting." << std::endl;
-  return 0;
 }
